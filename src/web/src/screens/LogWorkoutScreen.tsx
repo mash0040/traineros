@@ -957,9 +957,11 @@ const HISTORY_PAGE = 100
 const LOG_BLOCK_GRID = 'grid grid-cols-[2rem_minmax(5rem,max-content)_1fr_1fr] gap-x-3'
 
 // What each row wears instead of a copy of the template: span the four tracks, take their
-// sizes from the block. `items-end` stays per-row, because it is alignment within a row and
-// not a property of the columns.
-const LOG_ROW_GRID = 'col-span-4 grid grid-cols-subgrid items-end'
+// sizes from the block. No `items-*` here: alignment within a row is the row's own, and it
+// differs (#174). The header and pending rows sit on their bottom edge; the saved and edit
+// rows are 44px and centre. Putting one here and overriding it on a row would be two
+// conflicting utilities on one element, which resolve by stylesheet order, not class order.
+const LOG_ROW_GRID = 'col-span-4 grid grid-cols-subgrid'
 
 function ExerciseBlock({
   block,
@@ -1189,7 +1191,7 @@ function ExerciseBlock({
 
             kg and Reps are right-aligned to sit over right-aligned digits. Last is not: its
             values start at the left of their column. */}
-        <div className={LOG_ROW_GRID} aria-hidden="true">
+        <div className={`${LOG_ROW_GRID} items-end`} aria-hidden="true">
           <span />
           <span className="text-xs font-normal text-muted">Last</span>
           <span className="text-right text-xs font-normal text-muted">{unitLabel(unit)}</span>
@@ -1241,7 +1243,7 @@ function ExerciseBlock({
           </Message>
         )}
 
-        <div className={LOG_ROW_GRID}>
+        <div className={`${LOG_ROW_GRID} items-end`}>
           {/* No bottom padding any more: with the unit labels moved to the header row every
               cell here is a single line, so items-end lands them on one edge. */}
           <span className="text-sm text-muted tabular-nums">{nextSetNumber}</span>
@@ -1397,7 +1399,11 @@ function SavedRow({
         //
         // A div, not the button above. An <input> inside a <button> is invalid content, and the
         // row is not a toggle while it is a field.
-        <div className={`${LOG_ROW_GRID} rounded-sm bg-surface-sunk`}>
+        //
+        // The same floor and centring as the saved row it replaces (#174). The inputs already
+        // make it 44px; the floor is stated anyway so the two heights match by declaration
+        // rather than by coincidence of input styling, and nothing below shifts on Edit.
+        <div className={`${LOG_ROW_GRID} min-h-[var(--tap-min)] items-center rounded-sm bg-surface-sunk`}>
           <span className="text-sm text-muted tabular-nums">{set.setNumber}</span>
           <LastCell set={last} unit={unit} />
           <NumberField
@@ -1416,11 +1422,17 @@ function SavedRow({
         </div>
       ) : (
         /* Labelled rather than read from its cells: "1 Last time – 100 8" is not a sentence, and
-           the row's job here is to be one announceable thing that opens. */
+           the row's job here is to be one announceable thing that opens.
+
+           44px tall (#174). Its content is a 28px line, and at that height a thumb aimed at one
+           row could open its neighbour — putting Remove under the wrong set. The height is taken
+           by the grid's one auto row, which stretches to the floor, rather than by padding tuned
+           against the line height; items-center then centres every cell, chevron included, on
+           the same line the edit row's input text sits on. */
         <button
           aria-expanded={open}
           aria-label={savedRowLabel(set, last, unit)}
-          className={`${LOG_ROW_GRID} w-full rounded-sm text-left ${open ? 'bg-surface-sunk' : ''}`}
+          className={`${LOG_ROW_GRID} min-h-[var(--tap-min)] w-full items-center rounded-sm text-left ${open ? 'bg-surface-sunk' : ''}`}
           onClick={onToggle}
           ref={rowRef}
           type="button"
