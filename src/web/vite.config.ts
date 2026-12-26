@@ -24,14 +24,18 @@ export default defineConfig({
     env: { TZ: 'UTC' },
     // Vitest forks a worker per test file, and each one builds its own jsdom — measured at
     // 4–6 seconds of CPU before a single assertion runs. At the default width (cores - 1)
-    // that is a dozen jsdom builds competing for eight cores and 8 GB, and the starvation
-    // lands on whatever is doing real work: userEvent.type dispatches a keystroke, waits a
-    // macrotask, and gets scheduled late enough that a ~1.3s test trips the 5s timeout.
-    // LoginScreen and ClientsScreen were failing that way, and both pass alone.
+    // those builds compete with the tests for the same cores. A starved test uses about the
+    // same CPU but takes several times as long, and trips the 5s timeout.
     //
-    // Halving the width fixed it and made the suite faster: 98s with 2–3 spurious failures
-    // at the default, 70s green at 50%. Faster because the environment cost is what was
-    // being multiplied — total environment time fell from 356s to 129s.
+    // Halving the width made the suite faster and made that rare: 98s with 2–3 spurious
+    // failures at the default, 70s green at 50% (#57). It did not end it (#167). Other load on
+    // the machine still starves a worker, and the tests that go first are the ones that do the
+    // most rendering: userEvent.type re-renders the screen on every keystroke, and the
+    // add-client form redraws ~400 timezone options each time. So keep long typing out of tests
+    // that are not about typing (src/testing/pasteInto.ts) before touching this number.
+    //
+    // A timed-out test is not stopped. It keeps typing into the next test's screen, so read the
+    // first failure in a file and distrust the ones straight after it.
     //
     // Not `isolate: false` (state leaks between files: 8 failures) and not `pool: 'threads'`
     // (18 failures) — both were measured, both were worse.

@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ExerciseResponse, ProgramDetailResponse } from '../api/types.gen'
+import { pasteInto } from '../testing/pasteInto'
 import { ProgramBuilderScreen } from './ProgramBuilderScreen'
 
 // #26 soft-deletes, so GET /api/exercises returns retired rows alongside live ones. The picker
@@ -225,7 +226,7 @@ describe('ProgramBuilderScreen', () => {
     })
     renderScreen()
 
-    await userEvent.type(await screen.findByLabelText('Add a day'), 'Conditioning')
+    await pasteInto(await screen.findByLabelText('Add a day'), 'Conditioning')
     await userEvent.click(screen.getByRole('button', { name: 'Add day' }))
 
     expect(await screen.findByDisplayValue('Conditioning')).toBeInTheDocument()
