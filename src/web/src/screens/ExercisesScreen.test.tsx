@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ExerciseResponse } from '../api/types.gen'
+import { pasteInto } from '../testing/pasteInto'
 import { ExercisesScreen } from './ExercisesScreen'
 
 const squat: ExerciseResponse = {
@@ -236,10 +237,10 @@ describe('ExercisesScreen', () => {
 
     const nameField = screen.getByLabelText('Name')
     await user.clear(nameField)
-    await user.type(nameField, 'High-Bar Squat')
+    await pasteInto(nameField, 'High-Bar Squat')
     const cues = screen.getByLabelText('Cues')
     await user.clear(cues)
-    await user.type(cues, 'Elbows down.')
+    await pasteInto(cues, 'Elbows down.')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
 
     expect(await screen.findByRole('heading', { name: /^High-Bar Squat/ })).toBeInTheDocument()
@@ -290,7 +291,7 @@ describe('ExercisesScreen', () => {
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Add an exercise' }))
-    await user.type(screen.getByLabelText('Name'), 'Back Squat')
+    await pasteInto(screen.getByLabelText('Name'), 'Back Squat')
     await user.click(screen.getByRole('button', { name: 'Add exercise' }))
 
     expect(await screen.findByText(/Back Squat added/)).toBeInTheDocument()
@@ -309,8 +310,8 @@ describe('ExercisesScreen', () => {
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Add an exercise' }))
-    await user.type(screen.getByLabelText('Name'), 'Back Squat')
-    await user.type(screen.getByLabelText('Video URL'), 'youtube.com/watch?v=squat')
+    await pasteInto(screen.getByLabelText('Name'), 'Back Squat')
+    await pasteInto(screen.getByLabelText('Video URL'), 'youtube.com/watch?v=squat')
     await user.click(screen.getByRole('button', { name: 'Add exercise' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -328,8 +329,8 @@ describe('ExercisesScreen', () => {
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Add an exercise' }))
-    await user.type(screen.getByLabelText('Name'), 'Back Squat')
-    await user.type(screen.getByLabelText('Video URL'), 'javascript:alert(1)')
+    await pasteInto(screen.getByLabelText('Name'), 'Back Squat')
+    await pasteInto(screen.getByLabelText('Video URL'), 'javascript:alert(1)')
     await user.click(screen.getByRole('button', { name: 'Add exercise' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/full link starting with https/)
@@ -349,8 +350,8 @@ describe('ExercisesScreen', () => {
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Add an exercise' }))
-    await user.type(screen.getByLabelText('Name'), 'Sled Push')
-    await user.type(screen.getByLabelText('Video URL'), 'https://vimeo.com/123')
+    await pasteInto(screen.getByLabelText('Name'), 'Sled Push')
+    await pasteInto(screen.getByLabelText('Video URL'), 'https://vimeo.com/123')
     await user.click(screen.getByRole('button', { name: 'Add exercise' }))
 
     expect(await screen.findByText(/Sled Push added/)).toBeInTheDocument()
@@ -403,7 +404,7 @@ describe('ExercisesScreen', () => {
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Add an exercise' }))
-    await user.type(screen.getByLabelText('Name'), 'Back Squat')
+    await pasteInto(screen.getByLabelText('Name'), 'Back Squat')
     await user.click(screen.getByRole('button', { name: 'Add exercise' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('name is required.')
@@ -545,7 +546,7 @@ describe('ExercisesScreen', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Back Squat' }))
     const name = screen.getByLabelText('Name')
     await userEvent.clear(name)
-    await userEvent.type(name, 'Front Squat')
+    await pasteInto(name, 'Front Squat')
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     // Names the exercise, because a rename also re-sorts the list and the row the trainer was

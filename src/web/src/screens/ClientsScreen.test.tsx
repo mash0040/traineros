@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ClientResponse } from '../api/types.gen'
+import { pasteInto } from '../testing/pasteInto'
 import { ClientsScreen } from './ClientsScreen'
 
 const ada: ClientResponse = {
@@ -75,6 +76,41 @@ describe('ClientsScreen', () => {
     return render(
       <MemoryRouter>
         <ClientsScreen />
+      </MemoryRouter>,
+    )
+  }
+
+  /**
+   * The screen with three timezones instead of the platform's ~400, for tests that fill in the
+   * add form and have nothing to say about the zone. Those options are re-rendered on every
+   * keystroke and are most of the form's cost, which is what timed out under load (#167).
+   *
+   * Not for a test that touches the picker: its options, its default, or a rejected zone. Those
+   * use renderScreen(), which always has the real list.
+   *
+   * The list is read once, when the module loads, so this loads a second copy of the module
+   * and restores Intl before anything renders. The copy imported at the top of the file, which
+   * every other test uses, never sees the stub.
+   */
+  async function renderWithShortZoneList() {
+    const zones = vi
+      .spyOn(Intl, 'supportedValuesOf')
+      .mockReturnValue(['America/Toronto', 'Europe/Berlin', 'UTC'])
+    vi.resetModules()
+
+    let screenModule: typeof import('./ClientsScreen')
+    try {
+      screenModule = await import('./ClientsScreen')
+      // If the screen stops reading its zones this way (#152 may change the source), this
+      // fails here rather than leaving a stub that quietly does nothing.
+      expect(zones).toHaveBeenCalledWith('timeZone')
+    } finally {
+      zones.mockRestore()
+    }
+
+    return render(
+      <MemoryRouter>
+        <screenModule.ClientsScreen />
       </MemoryRouter>,
     )
   }
@@ -310,8 +346,8 @@ describe('ClientsScreen', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add a client' }))
     expect(screen.getByText(/No email is sent/)).toBeInTheDocument()
 
-    await userEvent.type(screen.getByLabelText('Name'), 'Barbara')
-    await userEvent.type(screen.getByLabelText('Email'), 'barbara@example.com')
+    await pasteInto(screen.getByLabelText('Name'), 'Barbara')
+    await pasteInto(screen.getByLabelText('Email'), 'barbara@example.com')
     await userEvent.click(screen.getByRole('button', { name: 'Add client' }))
 
     expect(await screen.findByText('Barbara added. Tell them to log in.')).toBeInTheDocument()
@@ -339,7 +375,7 @@ describe('ClientsScreen', () => {
         json: async () => ({ error: { code: 'email_taken', message: 'A user with this email already exists.' } }),
       }),
     })
-    renderScreen()
+    await renderWithShortZoneList()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add a client' }))
     await userEvent.type(screen.getByLabelText('Name'), 'Ada Again')
@@ -511,7 +547,7 @@ describe('ClientsScreen', () => {
     // typo and a POST — and the message has to be in the page rather than a native bubble,
     // which is what "failing silently" was.
     const fetchMock = mockApi({ clients: [ada] })
-    renderScreen()
+    await renderWithShortZoneList()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add a client' }))
     await userEvent.type(screen.getByLabelText('Name'), 'Ada')
@@ -534,7 +570,7 @@ describe('ClientsScreen', () => {
     // The bug the field-tagged error shape exists to prevent: one `error` string marked every
     // input invalid, so a screen reader sent the trainer to fix an address that was fine.
     mockApi({ clients: [ada] })
-    renderScreen()
+    await renderWithShortZoneList()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add a client' }))
     await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com')
@@ -566,7 +602,7 @@ describe('ClientsScreen', () => {
         }),
       }),
     })
-    renderScreen()
+    await renderWithShortZoneList()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add a client' }))
     await userEvent.type(screen.getByLabelText('Name'), 'Ada')
@@ -605,8 +641,8 @@ describe('ClientsScreen', () => {
     renderScreen()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add a client' }))
-    await userEvent.type(screen.getByLabelText('Name'), 'Grace')
-    await userEvent.type(screen.getByLabelText('Email'), 'grace@example.com')
+    await pasteInto(screen.getByLabelText('Name'), 'Grace')
+    await pasteInto(screen.getByLabelText('Email'), 'grace@example.com')
     await userEvent.click(screen.getByRole('button', { name: 'Add client' }))
 
     await screen.findByRole('alert')
@@ -636,8 +672,8 @@ describe('ClientsScreen', () => {
     renderScreen()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add a client' }))
-    await userEvent.type(screen.getByLabelText('Name'), 'Grace')
-    await userEvent.type(screen.getByLabelText('Email'), 'grace@example.com')
+    await pasteInto(screen.getByLabelText('Name'), 'Grace')
+    await pasteInto(screen.getByLabelText('Email'), 'grace@example.com')
     await userEvent.click(screen.getByRole('button', { name: 'Add client' }))
 
     const alert = await screen.findByRole('alert')
@@ -655,8 +691,8 @@ describe('ClientsScreen', () => {
     renderScreen()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add a client' }))
-    await userEvent.type(screen.getByLabelText('Name'), 'Grace')
-    await userEvent.type(screen.getByLabelText('Email'), 'grace@example.com')
+    await pasteInto(screen.getByLabelText('Name'), 'Grace')
+    await pasteInto(screen.getByLabelText('Email'), 'grace@example.com')
     await userEvent.click(screen.getByRole('button', { name: 'Add client' }))
 
     await screen.findByRole('alert')
@@ -690,7 +726,7 @@ describe('ClientsScreen', () => {
     // standing open for another.
     const created: ClientResponse = { ...grace, id: 'client-new', displayName: 'Barbara', email: 'barbara@example.com' }
     mockApi({ clients: [ada], onPost: () => ({ json: async () => created }) })
-    renderScreen()
+    await renderWithShortZoneList()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add a client' }))
     await userEvent.type(screen.getByLabelText('Name'), 'Barbara')

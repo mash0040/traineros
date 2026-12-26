@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { pasteInto } from '../testing/pasteInto'
 import { LoginScreen } from './LoginScreen'
 
 // The suite is deliberately narrow. It covers the two client-side behaviours that are
@@ -33,7 +34,7 @@ describe('LoginScreen', () => {
       mockFetch({})
       const view = render(<LoginScreen />)
 
-      await userEvent.type(screen.getByLabelText('Email'), email)
+      await pasteInto(screen.getByLabelText('Email'), email)
       await userEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
 
       const heading = await screen.findByRole('heading', { name: 'Check your email' })
@@ -53,7 +54,7 @@ describe('LoginScreen', () => {
     const fetchMock = mockFetch({})
     render(<LoginScreen />)
 
-    await userEvent.type(screen.getByLabelText('Email'), 'client@example.com')
+    await pasteInto(screen.getByLabelText('Email'), 'client@example.com')
     const button = screen.getByRole('button', { name: 'Email me a link' })
     await userEvent.dblClick(button)
 
@@ -77,7 +78,7 @@ describe('LoginScreen', () => {
     })
     render(<LoginScreen />)
 
-    await userEvent.type(screen.getByLabelText('Email'), 'client@example.com')
+    await pasteInto(screen.getByLabelText('Email'), 'client@example.com')
     await userEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests. Try again later.')
