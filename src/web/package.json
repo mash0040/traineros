@@ -27,11 +27,20 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
-    "@vitest/coverage-v8": "^4.1.10",
+    "@vitest/coverage-v8": "^4.1.12",
     "jsdom": "^29.1.1",
     "oxlint": "^1.71.0",
     "typescript": "~6.0.2",
     "vite": "^8.1.1",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "@hey-api/shared": {
+      "cross-spawn": "^7.1.2",
+      "semver": "^7.8.6"
+    },
+    "@hey-api/json-schema-ref-parser": {
+      "js-yaml": "^4.3.3"
+    }
   }
 }
