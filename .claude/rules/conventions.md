@@ -11,21 +11,19 @@
 
 ## Issue workflow
 
-- GitHub Issues are the source of truth for planned work. Read the whole issue — description, comments, acceptance criteria — before proposing anything. Cross-ticket decisions are often recorded in comments rather than the body.
+- Read the whole issue — description, comments, acceptance criteria — before proposing anything. Cross-ticket decisions are often recorded in comments rather than the body.
 - Inspect the repository and the affected code, then present a plan: the proposed change, the decisions inside it, and how it will be validated. Wait for explicit approval before editing files. Skip this only when told to proceed directly.
 - Once a plan is approved, work within it without asking again.
-- Keep changes within the issue's scope. Report unrelated findings separately rather than folding them in.
 - If the issue is stale or conflicts with the repository as it stands, say so and resolve it before implementing against a premise that may no longer hold. A ticket's stated cause is a claim to verify, not a given.
-- Approval to implement never authorizes committing, pushing, or opening a PR.
 
 ## Branches
 
-- **Naming:** `feat/{issue}-slug` (e.g. `feat/12-magic-link-auth`).
+- **Naming:** `{issue}-slug` (e.g. `12-magic-link-auth`).
 - Confirm the current branch and inspect `git status` before editing anything. Report what you find rather than inferring it — file-level reports have been reliable in this repo, git-state impressions have not.
-- Never implement issue work on `main`. Documentation write-backs after a merge are the exception.
+- Never implement issue work on `main`. Documentation write-backs belong on the issue branch, before the merge.
 - Start a new issue branch from an up-to-date `main`. Reuse an existing branch for the same issue rather than creating a duplicate.
 - Preserve unrelated changes. Never discard, overwrite, or stash them to switch branches — explain the conflict instead.
-- The agent never commits, pushes, or opens PRs. Implement on the working tree, report changes, stop. The human owns all git operations.
+- The agent may fetch, fast-forward `main`, and create or switch branches. It never stages, commits, pushes, or opens or merges PRs. Implement on the working tree, report changes, stop.
 
 ## Validation
 
