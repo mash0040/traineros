@@ -4,7 +4,7 @@ Status: v1 seed. Regenerate once real screens exist and CSS tokens have been exe
 
 Register: **product** (inferred from PRODUCT.md scope; not written back to PRODUCT.md per the v1 scope freeze). Design serves the workflow — it is not the product.
 
-Companion to `docs/ui-ux.md`. That doc owns *what screens exist and how they behave*. This doc owns *what those screens look like*. Where they overlap, ui-ux.md wins on behavior, DESIGN.md wins on visual system.
+Companion to `docs/ui-ux.md`. That doc owns *what exists and how it behaves*, including the gym-floor constraints and whether v1 has motion, dark mode or a component library. This doc owns *what that looks like*, including the values for anything ui-ux.md allows. Each wins in its own area.
 
 ---
 

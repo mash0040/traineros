@@ -178,7 +178,8 @@ Also recorded, and **resolved by #145**: `weight_kg: null` on PATCH used to mean
 ## Non-goals (v1)
 
 - Public API, API keys, third-party consumers
-- /v1 versioning, HATEOAS, OpenAPI generation (a hand-kept route table is enough at 25 routes)
+- /v1 versioning, HATEOAS
 - Websockets / realtime (no messaging in v1)
 - Offset pagination, search, filtering beyond history params
-- Generation via @hey-api/openapi-ts — openapi-typescript peer-conflicts with TS 6.
+
+(Reversed: OpenAPI generation was a non-goal here, on the grounds that a hand-kept route table was enough at 25 routes. The client's types are now generated from the API's OpenAPI document with `@hey-api/openapi-ts`, chosen because `openapi-typescript` peer-conflicts with TS 6.)

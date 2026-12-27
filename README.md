@@ -43,8 +43,8 @@ the source of truth for it.
 | [docs/ui-ux.md](docs/ui-ux.md) | screens |
 | [docs/deploy-config.md](docs/deploy-config.md) | Azure resources, app settings, pipeline secrets, deploy gotchas |
 
-`docs/ui-ux.md` governs scope — what gets built. `DESIGN.md` governs taste within it — how it
-looks. Where they conflict, ui-ux.md wins.
+`docs/ui-ux.md` decides what exists and how it behaves. `DESIGN.md` decides how it looks. Each
+wins in its own area.
 
 ## Testing
 

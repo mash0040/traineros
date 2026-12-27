@@ -29,7 +29,7 @@ Aggregated from docs/architecture.md, docs/database.md, docs/api.md, docs/notifi
 - **Programs:** client-owned (no templates/versioning), days → prescriptions (text targets: '8–10', 'RPE 8'), at most one active program per client, reorder via full-list rewrite.
 - **Workout logging:** sessions (with client comment as the messaging stand-in) + logged sets with dual exercise/prescription reference; same-day set edits only; history and "last time" queries with cursor pagination.
 - **Workout reminder emails:** timer-triggered scheduler + Azure Queue Storage + queue-triggered worker; DB-enforced idempotency (`ON CONFLICT DO NOTHING`); at-least-once delivery, queue-native retry/backoff, poison handling, staleness expiry; wall-clock local send times from `users.timezone`; two-step (GET renders, POST mutates) pause link; Resend behind an `INotificationSender` adapter.
-- **Nine screens** — client: Login, Today, Log workout, History, Pause reminders; trainer: Clients, Client detail, Program builder, Exercise library. Tailwind, no component library. Gym-floor constraints bind the logging screen.
+- **Ten screens** — client: Login, Today, Log workout, History, Pause reminders; trainer: Clients, Client detail, New program, Program builder, Exercise library. Tailwind, no component library. Tap targets (≥ 44px) and thumb reach bind every screen; the other gym-floor constraints bind where sets are logged.
 - **API:** `/api` base path (no version prefix), JSON, single error shape, `/api/me/*` namespace for client routes, rate limiting on auth + pause endpoints only, schema-validated bodies rejecting unknown fields.
 - **Deployment:** one App Service (B1) serving API + built SPA same-origin; Functions deploy separately; EF Core migration bundle as a pipeline step; GitHub Actions from main; App Insights. Local dev fully offline from Azure (local Postgres + Azurite).
 
@@ -57,7 +57,7 @@ Everything not required for that sentence is v1.1 or later. This line exists bec
 
 ### From api.md
 - Public API, API keys, third-party consumers
-- /v1 versioning, HATEOAS, OpenAPI generation (a hand-kept route table is enough at 25 routes)
+- /v1 versioning, HATEOAS
 - Websockets / realtime (no messaging in v1)
 - Offset pagination, search, filtering beyond history params
 
@@ -72,5 +72,5 @@ Everything not required for that sentence is v1.1 or later. This line exists bec
 - Progress charts (v1.1 — data model already supports; see database.md)
 - PWA install banner / service worker (revisit only if clients ask for "an app icon"; the share-sheet "Add to Home Screen" works today)
 - Offline anything
-- Trainer mobile optimization beyond "usable"
+- Touch gestures, drag-to-reorder (buttons remain the v1 answer), or a separate phone layout maintained alongside a desktop one
 - Accessibility audit beyond semantic HTML + label/contrast basics (do the basics; skip the formal pass)
