@@ -82,11 +82,13 @@ the result here:
 
 - Storage account actually created: `sttraineros` — the preferred name was available.
 
-**Redundancy: LRS, deliberately.** Not a cost reflex. notifications.md is explicit that the
-database is the source of truth and the queue is only a delivery mechanism: "if the queue
-disappeared tomorrow, no data would be lost, only timeliness." A lost queue is recovered by the
-pending-sweep. Paying for ZRS or GRS would be insuring the one component in the system that is
-already designed to be disposable.
+**Redundancy: LRS, deliberately.** The account holds two things, and neither needs more:
+
+- **The queues are disposable.** The database is the source of truth, and a lost queue message is
+  recovered by the pending-sweep (notifications.md).
+- **The database backups (#182) are not disposable, but they are a second copy.** The live database
+  is at Neon, a different provider, so losing the data takes both failing at once. ZRS or GRS would
+  not help with the likelier losses: the subscription ending, or someone deleting the files.
 
 ### Create
 
@@ -292,8 +294,13 @@ Repository settings → Secrets and variables → Actions. None of these goes in
 | `AZURE_WEBAPP_PUBLISH_PROFILE` | `deploy-app.yml` | The whole XML file, pasted | `az webapp deployment list-publishing-profiles -n app-traineros -g rg-traineros --xml` |
 | `POSTGRES_CONNECTION_STRING` | `deploy-app.yml` | Neon **direct** (non-pooler) string, Npgsql key-value format | Neon console, then convert per §Known gotchas |
 | `AZURE_FUNCTIONAPP_PUBLISH_PROFILE` | `deploy-functions.yml` | The whole XML file, pasted | `az functionapp deployment list-publishing-profiles -n func-traineros -g rg-traineros --xml` |
+| `BACKUP_PGHOST` | `backup-db.yml` | Neon **direct** host name only (no `-pooler`) | Neon console |
+| `BACKUP_PGDATABASE` | `backup-db.yml` | Database name | Neon console |
+| `BACKUP_PGPASSWORD` | `backup-db.yml` | Password of the `backup_reader` role | Chosen at creation, §Database backups |
+| `BACKUP_STORAGE_SAS` | `backup-db.yml` | Create-only token for the `db-backups` container | Generated, §Database backups |
+| `BACKUP_PING_URL` | `backup-db.yml` | The Healthchecks.io ping URL | Healthchecks.io, the check's page |
 
-Both pipelines authenticate the same way, with a publish profile. Neither uses a service
+Both deploy pipelines authenticate the same way, with a publish profile. Neither uses a service
 principal, and that is a constraint rather than a preference — see §Why there is no service
 principal.
 
@@ -536,6 +543,234 @@ should not be read as "reminders are sending." The check that would catch it is 
 alert on the poison-queue function (notifications.md §Observability) plus the fact that a host
 which never starts also never logs.
 
+## Database backups (#182)
+
+`.github/workflows/backup-db.yml` exports the production database every night, encrypts it, and
+stores it in `sttraineros`. Neon's free plan can only rewind 6 hours; this covers anything noticed
+later. Up to a day of logged sets can still be lost.
+
+| | |
+|---|---|
+| Runs | Nightly at 08:23 UTC, or by hand: `gh workflow run backup-db.yml` |
+| Stored in | Private container `db-backups`, one `traineros-<UTC time>.dump.age` file per run |
+| Kept for | 30 days, then deleted by a storage lifecycle rule (Azure can take about a day longer) |
+| Left out | The rows of `sessions` and `magic_link_tokens`, so no backup holds a working login |
+| Postgres tools | The `postgres:18` image, matching Neon's major version, for export and restore |
+
+**The decryption key is not in GitHub, Azure or this repo.** The workflow holds only the public
+half. The private half is in the owner's password manager with one offline copy; if both are lost,
+every backup is unreadable.
+
+**A failed run** goes red and GitHub emails the owner. **A run that never starts** cannot go red,
+which happens when GitHub disables the schedule after 60 days without repository activity. For
+that, the last step pings Healthchecks.io, which emails when 48 hours pass without one. If that
+email is ignored for 30 days, the lifecycle rule deletes the last good backup.
+
+**If Neon moves to a newer major version**, the job fails until `PG_MAJOR` in the workflow is
+raised. Use the same version in the restore commands below.
+
+### Create the backup resources
+
+PowerShell, after `az login`.
+
+```powershell
+# Container, and a token that can add files but not read, overwrite, list or delete them.
+az storage container create --name db-backups --account-name sttraineros --public-access off
+az storage container policy create --container-name db-backups --name backup-upload --permissions c --expiry 2027-12-29T00:00:00Z --account-name sttraineros
+az storage container generate-sas --name db-backups --policy-name backup-upload --https-only --account-name sttraineros -o tsv | gh secret set BACKUP_STORAGE_SAS
+
+# Look before adding the 30-day rule. An existing policy would be replaced, and blob soft delete
+# would keep deleted backups past 30 days.
+az storage account management-policy show --account-name sttraineros -g rg-traineros
+az storage account blob-service-properties show --account-name sttraineros -g rg-traineros --query deleteRetentionPolicy
+
+$POLICY = @'
+{
+  "rules": [
+    {
+      "name": "delete-old-db-backups",
+      "enabled": true,
+      "type": "Lifecycle",
+      "definition": {
+        "filters": { "blobTypes": ["blockBlob"], "prefixMatch": ["db-backups/"] },
+        "actions": { "baseBlob": { "delete": { "daysAfterModificationGreaterThan": 30 } } }
+      }
+    }
+  ]
+}
+'@
+Set-Content -Path "$env:TEMP\backup-policy.json" -Value $POLICY -Encoding ascii
+az storage account management-policy create --account-name sttraineros -g rg-traineros --policy "@$env:TEMP\backup-policy.json"
+```
+
+To revoke the token, delete the `backup-upload` policy. Regenerating the storage account key also
+revokes it, so a new token is needed after either.
+
+The database role is created **with SQL**, in the production database. A role created in the Neon
+console gets write access. Connect as the role in `POSTGRES_CONNECTION_STRING`: the last line covers
+only tables that role creates later, and without it the first migration that adds a table breaks the
+backup.
+
+```sql
+CREATE ROLE backup_reader LOGIN PASSWORD '<long random password>';
+```
+
+```sql
+-- These three apply to one database. A restored database needs them again.
+GRANT USAGE ON SCHEMA public TO backup_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO backup_reader;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO backup_reader;
+```
+
+On Healthchecks.io, create one check with a period of 1 day and a grace time of 1 day. Then set the
+remaining secrets; each command prompts for the value.
+
+```powershell
+gh secret set BACKUP_PGHOST
+gh secret set BACKUP_PGDATABASE
+gh secret set BACKUP_PGPASSWORD
+gh secret set BACKUP_PING_URL
+```
+
+### Download and decrypt a backup
+
+```powershell
+Set-Location $env:TEMP   # not the repo folder: it is public, and the decrypted file is client data
+az storage blob list --container-name db-backups --account-name sttraineros --query "[].name" -o tsv
+$BACKUP = "traineros-<UTC time>.dump.age"
+az storage blob download --container-name db-backups --account-name sttraineros --name $BACKUP --file $BACKUP
+age --decrypt --identity "$HOME\traineros-backup.key" --output restore.dump $BACKUP
+```
+
+Delete `restore.dump` when finished. Run the `docker` commands below from this same folder, and the
+`gh` commands from the repo.
+
+### Restore drill
+
+Proves a backup can be restored, without touching production. Run it at a quiet time.
+
+1. Count the source rows in the Neon SQL Editor:
+
+   ```sql
+   SELECT (SELECT count(*) FROM users) users, (SELECT count(*) FROM programs) programs, (SELECT count(*) FROM workout_sessions) workout_sessions, (SELECT count(*) FROM logged_sets) logged_sets, (SELECT count(*) FROM sessions) sessions, (SELECT count(*) FROM magic_link_tokens) magic_link_tokens;
+   ```
+
+2. Run `gh workflow run backup-db.yml` and wait for it to finish.
+3. Count again. If the first four numbers changed, start over: something was logged during the backup.
+4. Download and decrypt **that** backup, then restore it into a throwaway container:
+
+   ```powershell
+   docker run -d --name restore-drill -e POSTGRES_PASSWORD=drill postgres:18
+   do { Start-Sleep 1; docker exec restore-drill pg_isready -q -h localhost } until ($LASTEXITCODE -eq 0)
+   docker cp restore.dump restore-drill:/tmp/restore.dump
+   docker exec restore-drill createdb -U postgres drill
+   docker exec restore-drill pg_restore -U postgres -d drill --no-owner --no-acl --exit-on-error /tmp/restore.dump
+   docker exec -it restore-drill psql -U postgres -d drill
+   ```
+
+5. Run the same count. The first four numbers must match exactly; `sessions` and
+   `magic_link_tokens` must be 0.
+6. Clean up: `docker rm -f -v restore-drill`, then delete `restore.dump` and the download.
+
+### Restore production
+
+Restore into a **new database, with a new name, in the same Neon project**. Never restore over the
+damaged one. The new name is what lets step 8 prove which database a backup came from.
+
+1. **Fix the cause on `main` first** and let both deploys finish. If a bad migration is still there,
+   the next deploy applies it to the restored data. If damage is still spreading, do step 2 first
+   and expect that deploy's smoke check to fail while the site is stopped.
+2. **Stop both apps.** Merge nothing else until step 7 is done.
+
+   ```powershell
+   az webapp stop -n app-traineros -g rg-traineros
+   az functionapp stop -n func-traineros -g rg-traineros
+   ```
+
+3. **Run the backup workflow by hand** for a final export. If the data is only being moved, restore
+   this one. If it is damaged, restore an earlier backup and keep this one for recovering newer rows.
+4. **Restore** the decrypted backup, connected as the role in `POSTGRES_CONNECTION_STRING` so that
+   it owns the tables. Create the empty database in the Neon console first, owned by that role. The
+   image has no root certificates, hence the install.
+
+   ```powershell
+   docker run -d --name restore-prod -e POSTGRES_PASSWORD=unused postgres:18
+   docker exec restore-prod sh -c "apt-get update -qq && apt-get install -y -qq ca-certificates"
+   docker cp restore.dump restore-prod:/tmp/restore.dump
+   docker exec -it restore-prod pg_restore -d "host=<direct host> dbname=<new database> user=<migration role> sslmode=verify-full sslrootcert=system" --no-owner --no-acl --exit-on-error /tmp/restore.dump
+   docker rm -f -v restore-prod
+   ```
+
+5. **Clean up access in the new database, before anything connects to it.** The login tables should
+   already be empty; clear them anyway. The table is `sessions`, **not `workout_sessions`**, which
+   is the training history.
+
+   ```sql
+   TRUNCATE sessions, magic_link_tokens;
+   ```
+
+   Then run these in the old and the new database, and reapply any deactivation or reminder pause
+   made since the backup. Otherwise a deactivated client is active again and can request a login link.
+
+   ```sql
+   SELECT id, email, is_active FROM users ORDER BY email;
+   SELECT id, client_id, enabled FROM notification_schedules ORDER BY id;
+   ```
+
+6. **Give `backup_reader` access to the new database.** `--no-acl` skips its grants, and default
+   privileges belong to a single database. Run the three statements from §Create the backup resources
+   as the migration role, then check them:
+
+   ```sql
+   -- Tables backup_reader cannot read. Expect no rows.
+   SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT has_table_privilege('backup_reader', oid, 'SELECT');
+   -- Expect one row: the migration role, granting backup_reader=r.
+   SELECT pg_get_userbyid(defaclrole), defaclacl FROM pg_default_acl WHERE defaclnamespace = 'public'::regnamespace;
+   ```
+
+7. **Switch everything that points at the database:**
+
+   | Where | Setting | Value |
+   |---|---|---|
+   | `app-traineros` | `ConnectionStrings:Postgres` | Pooled string, new database |
+   | `func-traineros` | `ConnectionStrings:Postgres` | Pooled string, new database |
+   | GitHub secret | `POSTGRES_CONNECTION_STRING` | Direct string, new database |
+   | GitHub secret | `BACKUP_PGDATABASE` | New database name |
+   | GitHub secret | `BACKUP_PGHOST` | Direct host. Unchanged within the same Neon project |
+   | GitHub secret | `BACKUP_PGPASSWORD` | Only if `backup_reader` was recreated, as in a new Neon project |
+
+   With all of them updated, start the web app, run the app deploy to apply any good migrations
+   newer than the backup, and start the Function App once the deploy is green.
+
+   ```powershell
+   az webapp start -n app-traineros -g rg-traineros
+   gh workflow run deploy-app.yml
+   ```
+
+   Wait until that deploy is green, then start the Function App:
+
+   ```powershell
+   az functionapp start -n func-traineros -g rg-traineros
+   ```
+
+8. **Prove each one uses the new database.** A green run or a healthy site is not proof: a job still
+   pointing at the old database is green too, and `/api/health` reports `connected` for any database.
+   - Web app: sign in, and a row appears in the new database's `sessions`.
+   - Migrations: the newest migration is in the new database's `__EFMigrationsHistory`.
+   - Function App: a scheduler run finishes without errors, and the next due reminder adds a row to
+     the new database's `notification_deliveries`.
+   - Backups: run the backup workflow, then download and decrypt the file. Its header names the
+     database it came from:
+
+     ```powershell
+     docker run --rm -v "${PWD}:/work" postgres:18 pg_restore --list /work/restore.dump | Select-String "dbname:"
+     ```
+
+9. **Keep the old database** until all of step 8 passes and the data has been checked.
+
+Reminders due while the Function App is stopped may be missed. Queue messages left from the old
+database are harmless: the worker ignores delivery ids it cannot find.
+
 ## App Service (API)
 - ConnectionStrings:Postgres
 - Resend:ApiKey
@@ -559,7 +794,7 @@ which never starts also never logs.
   az monitor app-insights component show --app appi-traineros --resource-group rg-traineros --query connectionString -o tsv
 
 ## Known gotchas
-- Two dated things break production silently. The traineros.me domain renews 2027-08-05 — if it lapses, every magic link and reminder email stops resolving. The Azure for Students credit ends at $100 or 12 months, whichever comes first — when it does, Storage stops and the reminder pipeline dies. Set calendar reminders; a doc line is not a warning system.
+- Three things have an end date. The traineros.me domain renews 2027-08-05 — if it lapses, every magic link and reminder email stops resolving. The Azure for Students credit ends at $100 or 12 months, whichever comes first — when it does, Storage stops, the reminder pipeline dies, and the stored backups go out of reach with it. The backup upload token expires 2027-12-29 — after that every backup run fails, visibly (§Database backups). Set calendar reminders; a doc line is not a warning system.
 
 - `SubscriptionNotFound` from a data-plane command on a fresh subscription usually means the resource provider is unregistered, not that the subscription is missing. Fix: `az provider register --namespace Microsoft.Storage` (and Microsoft.Web, Microsoft.OperationalInsights, Microsoft.Insights).
 - `az monitor app-insights component create` without `--workspace` silently creates the classic resource kind, retired Feb 2024. It does not error.

@@ -1,0 +1,143 @@
+# Nightly encrypted backup of the production database (#182). Neon's free plan can only rewind
+# 6 hours, so anything noticed the next day needs a copy from somewhere else. Resources, secrets
+# and the restore steps are in docs/deploy-config.md §Database backups.
+#
+# The repo is public, so its logs are too. Nothing here prints a row or a row count, and the
+# export must never become an Actions artifact.
+name: Back up production database
+
+on:
+  schedule:
+    - cron: '23 8 * * *' # overnight in Toronto; off the hour, when GitHub's scheduler is busiest
+  workflow_dispatch:
+
+# GitHub disables this schedule after 60 days without repository activity, and a job that never
+# starts cannot fail. The ping in the last step is what makes that silence visible.
+
+concurrency:
+  group: backup-db
+  cancel-in-progress: false
+
+env:
+  # Neon's major version. pg_dump refuses a newer server, so a Neon upgrade turns this job red
+  # until the number is raised. Restores must use the same major version.
+  PG_MAJOR: '18'
+  # Public half of the key pair: this job can encrypt and cannot decrypt. In the file rather than
+  # in a secret so that swapping it shows up in git history.
+  AGE_RECIPIENT: age1udpfrx8hdmu7s6uv89g9280sypvcn7c5z02phfchdn90ufquwffq9ntsda
+  CONTAINER_URL: https://sttraineros.blob.core.windows.net/db-backups
+
+# No checkout and no third-party actions: nothing else runs beside the production credentials.
+permissions: {}
+
+defaults:
+  run:
+    shell: bash # adds pipefail, which the default shell does not set
+
+jobs:
+  backup:
+    name: Export, encrypt, upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+
+      # pg_dump comes from the postgres image, not from the runner, whose preinstalled version
+      # changes with the runner image. The postgres image has no root certificates, so verify-full
+      # uses the runner's.
+      #
+      # The two login tables keep their definitions and lose their rows: session ids are stored
+      # unhashed, and a backup should not hold working logins.
+      - name: Export
+        env:
+          PGHOST: ${{ secrets.BACKUP_PGHOST }}
+          PGDATABASE: ${{ secrets.BACKUP_PGDATABASE }}
+          PGUSER: backup_reader
+          PGPASSWORD: ${{ secrets.BACKUP_PGPASSWORD }}
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: /ca-certificates.crt
+        run: |
+          docker run --rm \
+            -e PGHOST -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGSSLMODE -e PGSSLROOTCERT \
+            -v /etc/ssl/certs/ca-certificates.crt:/ca-certificates.crt:ro \
+            "postgres:$PG_MAJOR" \
+            pg_dump --format=custom \
+              --exclude-table-data=public.sessions \
+              --exclude-table-data=public.magic_link_tokens \
+            > "$RUNNER_TEMP/db.dump"
+
+      # pg_dump exits 0 on an empty database, so its exit code does not prove there is a backup.
+      - name: Check the export
+        run: |
+          read_dump() {
+            docker run --rm -i "postgres:$PG_MAJOR" pg_restore "$@" < "$RUNNER_TEMP/db.dump"
+          }
+          toc=$(read_dump --list)
+
+          for table in users programs workout_sessions logged_sets; do
+            if ! grep -q " TABLE DATA public $table " <<< "$toc"; then
+              echo "::error::The export has no data entry for $table."
+              exit 1
+            fi
+          done
+
+          for table in sessions magic_link_tokens; do
+            if ! grep -q " TABLE public $table " <<< "$toc"; then
+              echo "::error::The export has no definition for $table."
+              exit 1
+            fi
+            if grep -q " TABLE DATA public $table " <<< "$toc"; then
+              echo "::error::The export contains the contents of $table, which must be left out."
+              exit 1
+            fi
+          done
+
+          # The entries above exist even when every table is empty. Production always has a trainer.
+          users=$(read_dump --data-only --table=users --file=- \
+            | awk '/^COPY public\.users /{copying=1; next} /^\\\.$/{copying=0} copying{n++} END{print n+0}')
+          if [ "$users" -eq 0 ]; then
+            echo "::error::The export contains no users."
+            exit 1
+          fi
+          echo "The export has the expected tables and is not empty."
+
+      - name: Encrypt
+        run: |
+          age --encrypt --recipient "$AGE_RECIPIENT" \
+            --output "$RUNNER_TEMP/db.dump.age" "$RUNNER_TEMP/db.dump"
+          rm "$RUNNER_TEMP/db.dump"
+
+      # The token can create blobs and nothing else, so this step cannot read back what it wrote.
+      # Azure checks Content-MD5 against what it received, and answers 201 only for a stored blob.
+      - name: Upload
+        env:
+          STORAGE_SAS: ${{ secrets.BACKUP_STORAGE_SAS }}
+        run: |
+          file="$RUNNER_TEMP/db.dump.age"
+          name="traineros-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
+          md5=$(openssl dgst -md5 -binary "$file" | base64)
+
+          status=$(curl --silent --show-error --max-time 300 \
+            --upload-file "$file" \
+            --header 'x-ms-version: 2021-12-02' \
+            --header 'x-ms-blob-type: BlockBlob' \
+            --header "Content-MD5: $md5" \
+            --dump-header "$RUNNER_TEMP/headers" --output /dev/null --write-out '%{http_code}' \
+            "$CONTAINER_URL/$name?$STORAGE_SAS")
+
+          if [ "$status" != 201 ]; then
+            code=$(grep -i '^x-ms-error-code:' "$RUNNER_TEMP/headers" | tr -d '\r' || true)
+            echo "::error::Upload failed with HTTP $status. ${code:-No error code returned.}"
+            exit 1
+          fi
+          echo "Stored $name."
+
+      # Last, so it means "a backup was stored", not "the job ran". Healthchecks.io emails when
+      # the pings stop.
+      - name: Report success
+        env:
+          PING_URL: ${{ secrets.BACKUP_PING_URL }}
+        run: curl --fail --silent --show-error --max-time 30 --retry 3 --output /dev/null "$PING_URL"
