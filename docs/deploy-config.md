@@ -580,7 +580,8 @@ az storage container policy create --container-name db-backups --name backup-upl
 az storage container generate-sas --name db-backups --policy-name backup-upload --https-only --account-name sttraineros -o tsv | gh secret set BACKUP_STORAGE_SAS
 
 # Look before adding the 30-day rule. An existing policy would be replaced, and blob soft delete
-# would keep deleted backups past 30 days.
+# would keep deleted backups past 30 days. ManagementPolicyNotFound from the first command is the
+# expected result when no policy exists yet.
 az storage account management-policy show --account-name sttraineros -g rg-traineros
 az storage account blob-service-properties show --account-name sttraineros -g rg-traineros --query deleteRetentionPolicy
 
@@ -600,6 +601,9 @@ $POLICY = @'
 }
 '@
 Set-Content -Path "$env:TEMP\backup-policy.json" -Value $POLICY -Encoding ascii
+
+# This may ask for a fresh sign-in with MFA, even after a successful az login. If it does, run the
+# az logout and az login commands it prints, then run this command again.
 az storage account management-policy create --account-name sttraineros -g rg-traineros --policy "@$env:TEMP\backup-policy.json"
 ```
 
@@ -724,7 +728,7 @@ damaged one. The new name is what lets step 8 prove which database a backup came
    ```sql
    -- Tables backup_reader cannot read. Expect no rows.
    SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT has_table_privilege('backup_reader', oid, 'SELECT');
-   -- Expect one row: the migration role, granting backup_reader=r.
+   -- Expect a row for the migration role, granting backup_reader=r. Rows for cloud_admin are Neon's own.
    SELECT pg_get_userbyid(defaclrole), defaclacl FROM pg_default_acl WHERE defaclnamespace = 'public'::regnamespace;
    ```
 
