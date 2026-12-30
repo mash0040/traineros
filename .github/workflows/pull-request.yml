@@ -1,0 +1,76 @@
+# Runs both test suites on every pull request (#183), so a broken change is found before it reaches
+# main rather than after.
+#
+# No path filter, deliberately, even for documentation-only changes. Both jobs are required checks:
+# a workflow skipped by a path filter leaves its checks pending, which blocks the merge for good,
+# and a job skipped by an `if` reports success, which would let untested code through.
+#
+# `pull_request` and never `pull_request_target`: the repo is public, and the latter gives runs
+# started from a fork access to the deploy credentials. Nothing here needs a secret.
+name: Pull request checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Same versions as deploy-app.yml and deploy-functions.yml, so a PR checks the build that deploys.
+  # Change them together.
+  DOTNET_VERSION: '8.0.x'
+  NODE_VERSION: '22.x'
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+# The ruleset on main requires these jobs by name. Renaming one blocks every merge until the
+# ruleset is updated to match.
+jobs:
+  dotnet:
+    name: .NET tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      - name: Test
+        run: dotnet test --no-build -c Release
+
+  web:
+    name: Web tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+
+      - name: Restore
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc -b
+
+      - name: Lint
+        run: npx oxlint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build

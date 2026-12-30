@@ -29,7 +29,8 @@ This doc is deliberately short. The real decisions live in database.md, notifica
 
 ```
 GitHub repo
- ├─ push to main
+ ├─ pull request → GitHub Actions: both test suites, no deploy
+ ├─ push to main (documentation-only pushes deploy nothing)
  │   ├─ GitHub Actions: build API + SPA → deploy App Service
  │   ├─ GitHub Actions: build Functions → deploy Function App
  │   └─ EF Core migration bundle applied as a pipeline step (not on-startup:
