@@ -173,7 +173,7 @@ resources: clickops, and the commands are a record of what was created.
 
 | | |
 |---|---|
-| Provisioned | **Yes.** Plan, web app, Neon project and Function App exist, first deployed 7 August 2026. Both pipelines now deploy automatically on push to `main`. |
+| Provisioned | **Yes.** Plan, web app, Neon project and Function App exist, first deployed 7 August 2026. Both pipelines now deploy automatically on push to `main`, unless the push only changes documentation (§Pipeline shape). |
 | Plan SKU | Started at **F1**, now **B1** — the free tier's daily CPU quota ran out during setup, before any real traffic. See §Known gotchas → Deploying. |
 | Custom domain | **Bound.** `traineros.me` at the root, A record → `52.237.22.139`, managed certificate, SNI SSL. `App:BaseUrl` is `https://traineros.me` on both hosts. |
 | Owner | The human. The `az` commands below are the record of what was created. |
@@ -363,6 +363,10 @@ today.
 Managed identity (#59) was evaluated and declined for the same reason plus a value argument. The tenant block on app registration makes the identity path uncertain — role assignment is a different permission than app registration and may or may not be permitted — but the benefit is thin regardless: the credentials managed identity would replace already live in Azure app settings rather than anywhere they could leak from. The project's real credential risk is that both pipelines depend on SCM basic auth with no fallback, which managed identity does not address. Worth revisiting if the subscription moves to a tenant where app registration is permitted.
 
 ### Pipeline shape
+
+Both deploy workflows skip a push to `main` that only changes documentation; the list is
+`paths-ignore` in each file. That also means a documentation merge does not retry a failed deploy:
+re-run it, or start it by hand with `gh workflow run deploy-app.yml` (or `deploy-functions.yml`).
 
 `.github/workflows/deploy-app.yml`, on push to `main`. Three jobs, and the split is the point:
 

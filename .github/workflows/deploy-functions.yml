@@ -17,6 +17,13 @@ name: Deploy Function App
 on:
   push:
     branches: [main]
+    # Nothing here ships. Keep the list identical in deploy-app.yml, which explains `*.md`.
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - 'planning/**'
+      - '.claude/**'
+      - 'LICENSE'
   workflow_dispatch:
 
 # Its own group, deliberately NOT shared with deploy-app.yml. Sharing one looks like the fix for

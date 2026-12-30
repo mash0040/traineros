@@ -18,6 +18,14 @@ name: Deploy app (API + SPA)
 on:
   push:
     branches: [main]
+    # Nothing here ships. Keep the list identical in deploy-functions.yml. `*.md` matches the repo
+    # root only: a Markdown file under src/web/public would be served by the site.
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - 'planning/**'
+      - '.claude/**'
+      - 'LICENSE'
   workflow_dispatch:
 
 # Two pushes in quick succession must not apply migrations concurrently, and the second must

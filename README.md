@@ -73,8 +73,9 @@ timezone.
 
 ## Deployment
 
-Push to `main` fires **two** pipelines, deliberately split — a CSS tweak has no business
-restarting the scheduler, and a timer change has no business waiting on the client test suite:
+Every pull request runs both test suites. A push to `main` that changes more than documentation
+fires **two** pipelines, deliberately split — a CSS tweak has no business restarting the scheduler,
+and a timer change has no business waiting on the client test suite:
 
 | Workflow | Deploys | Migrations |
 |---|---|---|
