@@ -362,6 +362,18 @@ of failure this environment has, and it is written down because there is nothing
 today.
 Managed identity (#59) was evaluated and declined for the same reason plus a value argument. The tenant block on app registration makes the identity path uncertain — role assignment is a different permission than app registration and may or may not be permitted — but the benefit is thin regardless: the credentials managed identity would replace already live in Azure app settings rather than anywhere they could leak from. The project's real credential risk is that both pipelines depend on SCM basic auth with no fallback, which managed identity does not address. Worth revisiting if the subscription moves to a tenant where app registration is permitted.
 
+### Branch protection (#183)
+
+`main` is protected by a repository ruleset named `Protect main` (repo Settings → Rulesets). It
+lives in GitHub settings rather than in the repo, so this is the record of it:
+
+- Every change needs a pull request, with 0 required approvals.
+- `.NET tests` and `Web tests`, the two jobs in `pull-request.yml`, must pass before a merge.
+- Force pushes and deleting the branch are blocked.
+- The bypass list is empty, so the rules apply to the repo owner too.
+
+Renaming either job blocks every merge until the ruleset is updated to match.
+
 ### Pipeline shape
 
 Both deploy workflows skip a push to `main` that only changes documentation; the list is
